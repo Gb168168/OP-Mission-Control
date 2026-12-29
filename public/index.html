@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>人員與權限 · OP Mission Control</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6fb;color:#172742;font:15px/1.6 system-ui,"PingFang TC",sans-serif}
+header{background:#11203c;color:white}main,header div{max-width:1100px;margin:auto;padding:0 24px}
+header div,.bar,article,nav{display:flex;align-items:center;gap:14px}header div{height:68px;letter-spacing:1px;font-weight:600}
+svg{width:36px;color:#76e8d6}small,#status,.muted{font-size:13px;color:#62718c}header span{margin-left:auto;font-size:13px;color:#a2e8e0}
+main{padding-bottom:40px}h1{margin:34px 0 2px;font-size:28px}h2{margin:0;font-size:19px}p{margin:5px 0 18px}
+button,input,select{font:inherit;border:1px solid #dde4ee;background:white;color:inherit;border-radius:10px;padding:9px 14px;cursor:pointer}input{cursor:text}
+button:hover,button.active{border-color:#5076e7;color:#284ed2;background:#f1f5ff}button:focus-visible,input:focus,select:focus{outline:3px solid #89afff}
+#cards{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:24px 0}
+#cards button{text-align:left;padding:17px;border-radius:16px;box-shadow:0 4px 12px #16285005}
+strong{font-size:27px;display:block;margin-top:9px}strong small{font-weight:400;margin-left:5px}
+i,b{font-style:normal;font-size:13px;font-weight:600;padding:5px 11px;border-radius:8px;background:var(--bg);color:var(--fg)}
+.super_admin{--bg:#f1ebff;--fg:#7443bd}.core_admin{--bg:#e7efff;--fg:#2855c7}.staff{--bg:#daf6ef;--fg:#087267}.trainee{--bg:#fff1d9;--fg:#965508}
+section,dialog{background:white;border-radius:18px;border:1px solid #e1e7f0;box-shadow:0 6px 22px #25375905}
+nav{border-bottom:1px solid #e5eaf1;padding:0 20px}nav button{border:0;border-bottom:3px solid transparent;border-radius:0;padding:16px 6px;font-weight:600;color:#62718c}
+nav button.active{background:white}#reset{margin-left:auto;font-size:13px}
+.bar{padding:18px 22px;justify-content:space-between;flex-wrap:wrap}input{width:260px;max-width:100%;background:#f8faff}
+article{padding:16px 24px;border-top:1px solid #edf0f5;display:grid;grid-template-columns:1.2fr 1fr 1fr 75px}
+article:hover{background:#fafbfe}article div{display:flex;align-items:center;gap:12px;font-weight:600;overflow-wrap:anywhere;min-width:0}
+article span{overflow-wrap:anywhere}b{display:grid;place-items:center;width:37px;height:37px;border-radius:50%;flex:none;font-size:16px}
+article button{color:#3658ca;padding:6px 12px}article.head{background:#f7f9fc;padding-block:10px;color:#60718b;font-size:13px}
+dialog{width:min(410px,92vw);color:inherit;padding:26px}dialog::backdrop{background:#10204460;backdrop-filter:blur(4px)}
+label,select{display:block;width:100%;margin:8px 0 18px}footer{display:flex;justify-content:end;gap:10px}.primary{background:#345bdb;color:white}
+#err{color:#a83226}#list p{padding:15px 24px}[hidden]{display:none!important}
+@media(max-width:680px){main,header div{padding-inline:15px}header div{font-size:13px;gap:6px}#cards{grid-template-columns:1fr 1fr;gap:9px}#cards button{padding:12px}strong{font-size:21px}nav{padding:0 10px;gap:5px}nav button{font-size:14px}.head{display:none}article{grid-template-columns:1fr auto;padding:15px;gap:9px}article span:nth-child(3){font-size:13px;color:#60718b}input{width:100%}.bar{padding:14px}h1{margin-top:22px}article span:nth-child(2){text-align:right}}
+</style>
+<header><div><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2"><circle cx="20" cy="20" r="12"/><ellipse cx="20" cy="20" rx="20" ry="6" transform="rotate(-37 20 20)"/><circle cx="32" cy="8" r="3" fill="currentColor"/></svg>OP Mission Control<span id="mode"></span></div></header>
+<main><h1>人員與權限</h1><div id="status" role="status">正在讀取人員資料…</div>
+<div id="cards"></div>
+<section><nav><button id="people">人員名單</button><button id="access">角色權限</button><button id="reset">全部人員</button></nav>
+<div class="bar"><h2 id="title"></h2><input id="query" type="search" placeholder="搜尋姓名或帶教人員" aria-label="搜尋姓名或帶教人員"></div>
+<div id="list"></div></section></main>
+<dialog><form><h2></h2><p class="muted">調整身分與帶教安排</p><label>角色身分<select id="role"></select></label><label id="assign">帶教人員<select id="mentor"></select></label><p id="err" role="alert"></p><footer><button type="button" id="cancel">取消</button><button class="primary" id="save">儲存變更</button></footer></form></dialog>
+<script type="module">
+const roles = {
+  super_admin: ['最高管理者','系統設定、核心管理者與全部管理功能'],
+  core_admin: ['核心管理者','人員、帶教、教材、培訓與考核管理'],
+  staff: ['正式人員','日常工作、知識庫與受指派的帶教任務'],
+  trainee: ['新人','培訓課程、個人進度、考試與個人成績']
+};
+function canEdit(actor, member, next) {
+  return actor.id !== member.id && ['core_admin','staff','trainee'].includes(next)
+    && member.role !== 'super_admin' && (actor.role === 'super_admin' ||
+      (actor.role === 'core_admin' && member.role !== 'core_admin' && next !== 'core_admin'));
+}
+function can(actor, action, subject) {
+  if (actor.role === 'super_admin') return true;
+  if (actor.role === 'core_admin') return ['members','assign','materials','training','assessment','work','knowledge'].includes(action);
+  if (actor.role === 'staff') return ['work','knowledge'].includes(action) ||
+    (action === 'coach' && subject?.role === 'trainee' && subject.mentor === actor.id);
+  return actor.role === 'trainee' && actor.id === subject?.id &&
+    ['courses','progress','exam','scores'].includes(action);
+}
+const $=s=>document.querySelector(s);
+const demo=location.hash==='#demo'||location.protocol==='file:';
+const dialog=$('dialog'),role=$('#role'),mentor=$('#mentor'),query=$('#query'),statusLine=$('#status');
+let rows=[],actor={},filter='',permissions=false,current;
+const node=(tag,value='',cls='')=>{const el=document.createElement(tag);el.textContent=value;el.className=cls;return el};
+const coach=m=>rows.find(x=>x.id===m.mentor)?.name||'待指派';
+const badge=r=>node('i',roles[r][0],r);
+function render(){
+  $('#people').className=permissions?'':'active';
+  $('#access').className=permissions?'active':'';
+  query.hidden=permissions;
+  $('#reset').hidden=permissions;
+  const cards=$('#cards'),list=$('#list');
+  cards.replaceChildren();list.replaceChildren();
+  for(const [r,[name,details]] of Object.entries(roles)){
+    const card=node('button','',''+(filter===r&&!permissions?'active':''));
+    const count=node('strong',actor.id?rows.filter(m=>m.role===r).length:'—');
+    count.append(node('small','人'));
+    card.append(badge(r),count);
+    card.onclick=()=>{filter=filter===r&&!permissions?'':r;permissions=false;render()};
+    cards.append(card);
+    if(permissions){const p=node('p');p.append(badge(r),'　'+details);list.append(p)}
+  }
+  if(permissions){$('#title').textContent='各角色可使用的功能';return}
+  const visible=rows.filter(m=>(!filter||m.role===filter)&&
+    (m.name+' '+(m.mentor?coach(m):'')).toLowerCase().includes(query.value.trim().toLowerCase()));
+  $('#title').textContent=(roles[filter]?.[0]||'全部人員')+' · '+visible.length;
+  if(!visible.length){list.append(node('p',actor.id?'沒有符合條件的人員':'尚未載入人員資料','muted'));return}
+  const head=node('article','','head');
+  for(const t of ['姓名','角色身分','帶教人員','操作'])head.append(node('span',t));
+  list.append(head);
+  for(const m of visible){
+    const row=node('article'),name=node('div'),tag=node('span');
+    name.append(node('b',Array.from(m.name)[0],m.role),m.name);
+    tag.append(badge(m.role));
+    row.append(name,tag,node('span',m.role==='trainee'?(matchMedia('(max-width:680px)').matches?'帶教 · ':'')+coach(m):'—'));
+    if(canEdit(actor,m,m.role)){
+      const edit=node('button','編輯');edit.onclick=()=>openMember(m);row.append(edit);
+    }else row.append(node('small',actor.id===m.id?'本人':'唯讀'));
+    list.append(row);
+  }
+}
+function openMember(m){
+  current=m;$('#err').textContent='';$('dialog h2').textContent=m.name;
+  role.replaceChildren();mentor.replaceChildren(new Option('暫不指派',''));
+  for(const [r,[name]] of Object.entries(roles))if(canEdit(actor,m,r))role.add(new Option(name,r));
+  for(const x of rows)if(x.role==='staff'&&x.id!==m.id)mentor.add(new Option(x.name,x.id));
+  role.value=m.role;mentor.value=m.mentor||'';role.onchange();dialog.showModal();
+}
+role.onchange=()=>$('#assign').hidden=role.value!=='trainee';
+$('#cancel').onclick=()=>dialog.close();
+$('#reset').onclick=()=>{query.value=filter='';render()};
+$('#access').onclick=()=>{permissions=true;render()};
+$('#people').onclick=()=>{permissions=false;render()};
+query.oninput=render;
+async function api(options){
+  const res=await fetch('/api/members',options);
+  const data=await res.json();
+  if(!res.ok)throw Error(data.error||'服務暫時無法使用');
+  return data;
+}
+async function refresh(){
+  try{({rows,actor}=await api());statusLine.textContent='共 '+rows.length+' 人 · 點選角色可篩選名單'}
+  catch(e){rows=[];actor={};statusLine.textContent=e instanceof SyntaxError?'尚未連接人員服務':e.message;
+    const link=node('a',' 開啟示範');link.href='#demo';statusLine.append(link)}
+  render();
+}
+window.onhashchange=()=>location.reload();
+$('form').onsubmit=async e=>{
+  e.preventDefault();
+  const next={id:current.id,revision:current.revision,role:role.value,mentor:role.value==='trainee'?mentor.value||null:null};
+  if(next.role!=='staff'&&rows.some(x=>x.mentor===next.id)){
+    $('#err').textContent='請先將這位同事負責的新人轉派給其他正式人員。';return;
+  }
+  $('#save').disabled=true;
+  try{
+    if(demo){Object.assign(current,next);render()}
+    else{await api({method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(next)});await refresh()}
+    dialog.close();
+    if(actor.id)statusLine.textContent=demo?'已更新示範名單，重新整理後重置。':'已儲存變更';
+  }catch(err){$('#err').textContent=err.message}
+  finally{$('#save').disabled=false}
+};
+$('#mode').textContent=demo?'示範模式':'培訓中心';
+if(demo){
+  rows=['Avery','Blair','Casey','Drew','Eden','Finn'].map((name,i)=>({name,id:String(i),role:Object.keys(roles)[[0,1,2,2,3,3][i]],mentor:i===4?'2':null,revision:0}));
+  actor=rows[0];statusLine.textContent='示範資料 · 可試用角色篩選與帶教指派，重新整理後重置。';render();
+}else refresh();
+</script></html>
